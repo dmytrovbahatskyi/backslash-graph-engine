@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { QueryEngineService } from './query-engine.service';
 import { GraphService } from '../graph/graph.service';
 import { Node, ServiceNode, RdsNode } from '../types/graph';
-import { startWithPublicFilter, endsInSinkFilter, RouteFilter } from '../engine/filters';
+import { startWithPublicFilter, endsInSinkFilter, RouteFilter } from './filters';
 
 describe('QueryEngineService', () => {
   let service: QueryEngineService;

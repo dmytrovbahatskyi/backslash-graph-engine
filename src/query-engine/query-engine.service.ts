@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { GraphService } from '../graph/graph.service';
 import { Node } from '../types/graph';
-import { Route, RouteFilter } from '../engine/filters';
+import { Route, RouteFilter } from './filters';
 
 @Injectable()
 export class QueryEngineService {
