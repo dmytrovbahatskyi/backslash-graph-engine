@@ -1,98 +1,89 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Backslash Graph Engine
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A high-performance, in-memory graph analysis engine built with NestJS. This service parses microservice topology data, constructs a traversable graph, and exposes a REST API to find and filter execution paths, specifically focusing on reachability, vulnerabilities, and data sinks.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Quick Start
 
-## Description
+### Prerequisites
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- Node.js (v26+)
+- Yarn package manager
 
-## Project setup
+### Installation
 
 ```bash
-$ yarn install
+yarn install
 ```
 
-## Compile and run the project
+### Running the Application
 
 ```bash
-# development
-$ yarn run start
-
-# watch mode
-$ yarn run start:dev
-
-# production mode
-$ yarn run start:prod
+# Start in development mode
+yarn start:dev
 ```
 
-## Run tests
+Once the application is running, the interactive **Swagger UI** is available at:  
+**http://localhost:3000/api/docs**
+
+## Architecture & Algorithmic Approach
+
+This engine is designed to process the complex topology of microservice environments (such as the FudanSELab/train-ticket benchmark) efficiently.
+
+### 1. Data Structures: The Graph Model
+
+Instead of relying on heavy graph databases, the engine builds an **In-Memory Graph** upon initialization.
+To ensure optimal performance, the data is indexed into two complementary structures:
+
+- **Hash Map (`Map<string, Node>`)**: Provides `O(1)` time complexity for node lookups by their unique ID/name.
+- **Adjacency List (`Map<string, string[]>`)**: Models the directed edges between services. This is vastly more space-efficient (`O(V + E)`) than an adjacency matrix, especially for sparse microservice architectures.
+
+### 2. Traversal Engine: Depth-First Search (DFS)
+
+The core query engine utilizes a recursive **Depth-First Search (DFS)** algorithm with Backtracking to discover all possible execution routes.
+
+- **Global Evaluation**: The algorithm evaluates the entire graph by traversing from _every_ node, ensuring no isolated subgraphs or delayed queues are missed.
+- **Cycle Prevention**: Microservices often have circular dependencies (e.g., `A -> B -> A`). The engine uses a dynamic `Set` (`visitedInPath`) to track the current recursion stack. If a cycle is detected, the engine safely halts that branch, explicitly appending the cycle-causing node to the route for accurate vulnerability tracing, preventing `Stack Overflow` without losing contextual data.
+
+### 3. Pure Function Filters
+
+Route filtering is isolated from the traversal logic using a Pipeline of Pure Functions (Predicates). The engine applies a logical `AND` to all active filters provided by the client, ensuring modularity and high testability without side effects.
+
+## REST API Usage
+
+### `GET /api/routes`
+
+Returns a deduplicated graph structure (nodes and edges) containing all execution paths that match the specified query parameters.
+
+**Query Parameters (Optional):**
+
+- `startsWithPublic` (boolean): Only include routes originating from a `publicExposed` service.
+- `endsInSink` (boolean): Only include routes terminating at a data sink (e.g., `rds`, `sqs`).
+- `hasVulnerability` (boolean): Only include routes that pass through at least one vulnerable service.
+
+**Example Request:**
 
 ```bash
-# unit tests
-$ yarn run test
-
-# e2e tests
-$ yarn run test:e2e
-
-# test coverage
-$ yarn run test:cov
+curl -X GET "http://localhost:3000/api/routes?endsInSink=true&hasVulnerability=true"
 ```
 
-## Deployment
+**Response Format:**
+The API transforms the multidimensional path arrays into a flat, UI-friendly format using `Set` and `Map` deduplication.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+```json
+{
+  "nodes": [
+    { "name": "api-gateway", "kind": "service" },
+    { "name": "postgres-db", "kind": "rds" }
+  ],
+  "edges": [{ "id": "api-gateway->postgres-db", "source": "api-gateway", "target": "postgres-db" }]
+}
+```
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Testing
+
+The core business logic (Graph Service, Query Engine, DFS logic, and Filters) is heavily covered by unit tests, utilizing NestJS Dependency Injection for mocking.
 
 ```bash
-$ yarn install -g @nestjs/mau
-$ mau deploy
+# Run unit tests
+yarn test
 ```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
